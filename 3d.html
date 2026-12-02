@@ -4463,9 +4463,9 @@ function initAccounts() {
       res.textContent = "🏅 OG Hunter. " + fmtN(profile.playtestTokens || 0) + " Sprite City tokens locked from your playtest claim, plus your 1.5× points multiplier recorded for Season 1. Locked tokens unlock for withdrawal at the Sprite City token launch.";
       return;
     }
-    const recognized = Math.min(G().points(), 5000);
+    const recognized = G().points();
     const tokens = Math.floor(recognized / 5);
-    hint.textContent = "Your playtest claim: " + fmtN(recognized) + " of your " + fmtN(G().points()) + " points recognized (max 5,000), worth " + fmtN(tokens) + " Sprite City tokens at the bonus rate of 5 points = 1 token.";
+    hint.textContent = "Your playtest claim: all " + fmtN(recognized) + " of your points recognized, worth " + fmtN(tokens) + " Sprite City tokens at the bonus rate of 5 points = 1 token.";
     res.style.display = "none";
     btn.style.display = "";
     btn.textContent = "Claim playtest points → " + fmtN(tokens) + " Sprite City tokens";
@@ -4473,7 +4473,7 @@ function initAccounts() {
 
   async function claimPlaytest() {
     if (!user || !profile || profile.playtestClaimed) return;
-    const recognized = Math.min(G().points(), 5000);
+    const recognized = G().points();
     const tokens = Math.floor(recognized / 5);
     const btn = el("btnClaim3d");
     btn.disabled = true;
