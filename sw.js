@@ -2,7 +2,7 @@
    installable and still opens (to the cached shell) while offline.
    Network-first for the page itself so game updates land promptly;
    the cache is the offline fallback. */
-var CACHE = "spritecity-shell-v4";
+var CACHE = "spritecity-shell-v5";
 var SHELL = [
   "/",
   "/index.html",
