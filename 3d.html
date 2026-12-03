@@ -710,7 +710,13 @@ buildingPalette.forEach(col => windowMats.push(makeWindowTexture(col)));
 
 const roofMat = new THREE.MeshLambertMaterial({ color: 0x555b63 });
 const sidewalkGeo = new THREE.BoxGeometry(BLOCK + 4, 0.18, BLOCK + 4);
-const PARK_BLOCK = { i: 1, j: 2 }; // one block is the park
+const PARK_BLOCK = { i: 1, j: 2 }; // the main park: duel arena + sprite lawn
+// Green-city pass: three more parks, one in each remaining quadrant at
+// the far corners, so the green is spread across the whole city. They
+// are quiet parks (lawn, path cross, trees, benches): no arena, no
+// sprite lawn, no parked cars ringing them, minimap paints them green.
+const PARK_BLOCKS = [PARK_BLOCK, { i: 3, j: 0 }, { i: 0, j: 3 }, { i: 3, j: 3 }];
+function isParkBlock(i, j) { return PARK_BLOCKS.some(p => p.i === i && p.j === j); }
 
 function buildBlock(bi, bj) {
   const cx = blockCenter(bi), cz = blockCenter(bj);
@@ -720,7 +726,7 @@ function buildBlock(bi, bj) {
   pad.receiveShadow = true;
   scene.add(pad);
 
-  if (bi === PARK_BLOCK.i && bj === PARK_BLOCK.j) { buildPark(cx, cz); return; }
+  if (isParkBlock(bi, bj)) { buildPark(cx, cz, bi === PARK_BLOCK.i && bj === PARK_BLOCK.j); return; }
 
   // 2 x 2 buildings per block
   const offs = [-BLOCK / 4 + 1, BLOCK / 4 - 1];
@@ -751,23 +757,37 @@ function buildBlock(bi, bj) {
 
 // ---------- park ----------
 const parkArea = { minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
-function buildPark(cx, cz) {
+function buildPark(cx, cz, main) {
   const lawn = new THREE.Mesh(new THREE.BoxGeometry(BLOCK + 2, 0.22, BLOCK + 2), MAT.grass);
   lawn.position.set(cx, 0.11, cz);
   lawn.receiveShadow = true;
   scene.add(lawn);
-  parkArea.minX = cx - BLOCK / 2 + 3; parkArea.maxX = cx + BLOCK / 2 - 3;
-  parkArea.minZ = cz - BLOCK / 2 + 3; parkArea.maxZ = cz + BLOCK / 2 - 3;
+  // only the main park is the sprite lawn (parkArea feeds spriteZones)
+  if (main) {
+    parkArea.minX = cx - BLOCK / 2 + 3; parkArea.maxX = cx + BLOCK / 2 - 3;
+    parkArea.minZ = cz - BLOCK / 2 + 3; parkArea.maxZ = cz + BLOCK / 2 - 3;
+  }
+  // quiet parks get a path cross and a small plaza at the center
+  if (!main) {
+    const pathNS = new THREE.Mesh(new THREE.BoxGeometry(3, 0.06, BLOCK + 2), MAT.sidewalk);
+    pathNS.position.set(cx, 0.24, cz); pathNS.receiveShadow = true; scene.add(pathNS);
+    const pathEW = new THREE.Mesh(new THREE.BoxGeometry(BLOCK + 2, 0.06, 3), MAT.sidewalk);
+    pathEW.position.set(cx, 0.24, cz); pathEW.receiveShadow = true; scene.add(pathEW);
+    const plaza = new THREE.Mesh(new THREE.BoxGeometry(9, 0.07, 9), MAT.sidewalk);
+    plaza.position.set(cx, 0.245, cz); plaza.receiveShadow = true; scene.add(plaza);
+  }
 
   // trees
   const trunkGeo = new THREE.CylinderGeometry(0.28, 0.36, 1.8, 6);
   const leafGeo = new THREE.ConeGeometry(1.9, 4.2, 7);
   const leafBallGeo = new THREE.IcosahedronGeometry(1.8, 0);
-  for (let k = 0; k < 14; k++) {
+  // the duel arena pad sits at the main park center: keep a clearing
+  // for it; quiet parks keep a smaller clearing for their plaza
+  const clearR = main ? 11.5 : 6.5;
+  for (let k = 0; k < (main ? 14 : 16); k++) {
     const x = cx + (Math.random() - 0.5) * (BLOCK - 8);
     const z = cz + (Math.random() - 0.5) * (BLOCK - 8);
-    // the duel arena pad sits at the park center: keep a clearing for it
-    if (Math.hypot(x - cx, z - cz) < 11.5) continue;
+    if (Math.hypot(x - cx, z - cz) < clearR) continue;
     const tree = new THREE.Group();
     const trunk = new THREE.Mesh(trunkGeo, MAT.trunk);
     trunk.position.y = 0.9; trunk.castShadow = true; tree.add(trunk);
@@ -780,16 +800,27 @@ function buildPark(cx, cz) {
   // benches
   const benchGeo = new THREE.BoxGeometry(2.6, 0.18, 0.8);
   const legGeo = new THREE.BoxGeometry(0.18, 0.5, 0.7);
-  for (let k = 0; k < 4; k++) {
-    const x = cx + (Math.random() - 0.5) * (BLOCK - 14);
-    const z = cz + (Math.random() - 0.5) * (BLOCK - 14);
-    if (Math.hypot(x - cx, z - cz) < 10.5) continue; // arena clearing, as above
+  const makeBench = (x, y, z, ry) => {
     const bench = new THREE.Group();
     const seat = new THREE.Mesh(benchGeo, MAT.bench); seat.position.y = 0.55; seat.castShadow = true; bench.add(seat);
     [-1, 1].forEach(s => { const leg = new THREE.Mesh(legGeo, MAT.curb); leg.position.set(s * 1.05, 0.27, 0); bench.add(leg); });
-    bench.position.set(x, 0.2, z);
-    bench.rotation.y = Math.random() * Math.PI;
+    bench.position.set(x, y, z);
+    bench.rotation.y = ry;
     scene.add(bench);
+  };
+  if (main) {
+    for (let k = 0; k < 4; k++) {
+      const x = cx + (Math.random() - 0.5) * (BLOCK - 14);
+      const z = cz + (Math.random() - 0.5) * (BLOCK - 14);
+      if (Math.hypot(x - cx, z - cz) < 10.5) continue; // arena clearing, as above
+      makeBench(x, 0.2, z, Math.random() * Math.PI);
+    }
+  } else {
+    // quiet parks: four benches on the path cross, facing the plaza
+    makeBench(cx - 5.5, 0.27, cz, Math.PI / 2);
+    makeBench(cx + 5.5, 0.27, cz, Math.PI / 2);
+    makeBench(cx, 0.27, cz - 5.5, 0);
+    makeBench(cx, 0.27, cz + 5.5, 0);
   }
   // lime park sign post
   const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 2.2, 0.18), MAT.lampPole);
@@ -933,7 +964,7 @@ const vehicles = [player];
   let placed = 0;
   for (let i = 0; i < GRID && placed < 7; i++) {
     for (let j = 0; j < GRID && placed < 7; j++) {
-      if (i === PARK_BLOCK.i && j === PARK_BLOCK.j) continue;
+      if (isParkBlock(i, j)) continue;
       if (Math.random() < 0.45) continue;
       const cx = blockCenter(i), cz = blockCenter(j);
       const alongX = Math.random() < 0.5;
@@ -3805,7 +3836,7 @@ mmBase.width = MM; mmBase.height = MM;
   for (let i = 0; i < GRID; i++) for (let j = 0; j < GRID; j++) {
     const x = mmX(blockCenter(i) - BLOCK / 2), y = mmY(blockCenter(j) - BLOCK / 2);
     const s = BLOCK * mmScale;
-    b.fillStyle = (i === PARK_BLOCK.i && j === PARK_BLOCK.j) ? '#58a447' : '#9aa0a3';
+    b.fillStyle = isParkBlock(i, j) ? '#58a447' : '#9aa0a3';
     b.fillRect(x, y, s, s);
   }
 })();
