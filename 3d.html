@@ -4399,6 +4399,7 @@ function initAccounts() {
   onAuthStateChanged(auth, async (u) => {
     user = u || null;
     if (!user) {
+      window.__scPlayerName = null;
       profile = null;
       stopSync();
       G().setEarnMult(1);
@@ -4439,6 +4440,7 @@ function initAccounts() {
     G().applyProgress(mergedProg);
     G().setEarnMult(profile.multiplier || 1);
     el("pointsNote").textContent = "Account points — synced with the 2D game";
+    window.__scPlayerName = user.displayName || (profile && profile.displayName) || "Hunter";
     renderAcct();
     await syncAccount();
     startSync();
@@ -4535,6 +4537,39 @@ function initAccounts() {
     renderAcct();
   }
 }
+</script>
+<script type="module">
+/* FOBO Game Center, phase 1 (client side only): mirrors the
+   player's total points to the fobo.fun leaderboard. Fully
+   defensive: if the SDK is missing, blocked or errors, nothing
+   here can affect gameplay, points or account sync. */
+try {
+  const { createGame } = await import("/fobo-game-sdk.js");
+  const game = createGame({ apiKey: "pk_Pn1wuHCq5oKezfbbJ0HluOJj" });
+  let lastSent = -1, lastAt = 0, busy = false;
+  const cleanName = (raw) => {
+    const s = String(raw || "").replace(/[^A-Za-z0-9 _.\-]/g, " ")
+      .replace(/\s+/g, " ").trim().slice(0, 16).trim();
+    return s || "Hunter";
+  };
+  const flush = async (force) => {
+    if (busy || !window.SC3D) return;
+    const pts = Math.floor(Number(window.SC3D.points()) || 0);
+    if (pts <= 0 || pts <= lastSent) return;
+    if (!force && Date.now() - lastAt < 60000) return;
+    busy = true;
+    try {
+      await game.submitRun({ name: cleanName(window.__scPlayerName), score: pts });
+      lastSent = pts; lastAt = Date.now();
+    } catch (e) { /* silent: board may not be configured yet */ }
+    busy = false;
+  };
+  setInterval(() => { flush(false); }, 15000);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "hidden") flush(true);
+  });
+  window.addEventListener("pagehide", () => { flush(true); });
+} catch (e) { /* SDK unavailable: the game runs exactly as before */ }
 </script>
 </body>
 </html>

@@ -2,11 +2,12 @@
    installable and still opens (to the cached shell) while offline.
    Network-first for the page itself so game updates land promptly;
    the cache is the offline fallback. */
-var CACHE = "spritecity-shell-v20";
+var CACHE = "spritecity-shell-v21";
 var SHELL = [
   "/",
   "/index.html",
   "/3d.html",
+  "/fobo-game-sdk.js",
   "/manifest.webmanifest",
   "/icons/icon-192.png",
   "/icons/icon-512.png",
