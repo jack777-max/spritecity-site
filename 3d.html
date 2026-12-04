@@ -4302,7 +4302,7 @@ document.getElementById("acctClose").addEventListener("click", function () { doc
    If this module cannot load, the game runs fully local.
    ============================================================ */
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
-import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getAuth, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signInWithEmailAndPassword, createUserWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { getFirestore, doc, getDoc, setDoc, updateDoc, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 const FIREBASE_CONFIG = { apiKey: "AIzaSyBsa5fe3CNgDyk77tWNLxpVcuTF4cKf-Lo", authDomain: "sprite-city-5864d.firebaseapp.com", projectId: "sprite-city-5864d", storageBucket: "sprite-city-5864d.firebasestorage.app", messagingSenderId: "513788222671", appId: "1:513788222671:web:cbab272592237048436bba" };
@@ -4353,8 +4353,32 @@ function mergeProgress(cloud, local) {
   return { total: Math.max(c.total || 0, l.total || 0), caught, gear, dayStreak, daily };
 }
 
-if (CONFIGURED && G()) {
-  try { initAccounts(); } catch (e) { /* stay in the graceful signed-out state */ }
+/* The game module above defines window.SC3D only at its very end,
+   after several top-level awaits that parse the GLB models — and
+   this module can evaluate while those awaits are still pending.
+   A one-shot G() check here therefore raced the game on every
+   load and, when it lost, accounts silently never started (dead
+   sign-in buttons, no error). Wait for SC3D instead, and if it
+   never shows up, say so in the panel instead of failing quietly. */
+if (CONFIGURED) {
+  let acctStarted = false;
+  const acctBootTimer = setInterval(() => {
+    if (acctStarted) { clearInterval(acctBootTimer); return; }
+    if (!G()) return;
+    acctStarted = true;
+    clearInterval(acctBootTimer);
+    try { initAccounts(); } catch (e) {
+      const m = el("acctMsg3d");
+      if (m) { m.textContent = "Accounts couldn't start (" + (e && e.code ? e.code : "error") + "). The game runs fully local meanwhile."; m.style.display = ""; }
+    }
+  }, 250);
+  setTimeout(() => {
+    clearInterval(acctBootTimer);
+    if (!acctStarted) {
+      const m = el("acctMsg3d");
+      if (m) { m.textContent = "Accounts couldn't start. The game runs fully local meanwhile."; m.style.display = ""; }
+    }
+  }, 90000);
 }
 
 function initAccounts() {
@@ -4374,10 +4398,70 @@ function initAccounts() {
   }
   function setSync(text) { el("acctSync3d").textContent = "Sync: " + text; }
 
-  el("btnGoogle3d").addEventListener("click", () => {
-    signInWithPopup(auth, new GoogleAuthProvider()).catch((err) => {
-      showMsg("Sign-in didn't complete (" + (err && err.code ? err.code : "error") + "). Please try again.");
+  /* Google sign-in. Popup first on normal browsers; if the popup
+     cannot open or run in this environment (blocked popups, in-app
+     webviews that refuse OAuth popups, blocked third-party
+     storage), fall back to a full-page redirect instead of dying
+     quietly. Inside an in-app webview, go straight to redirect:
+     Google refuses OAuth inside embedded webviews served through
+     a popup. Every failure path ends in a readable message with
+     the error code — never silence. */
+  const REDIRECT_FLAG = "sc3dGoogleRedirect";
+  function inAppWebview() {
+    const ua = navigator.userAgent || "";
+    return /(Twitter|FBAN|FBAV|FB_IAB|Instagram|Line\/|TikTok|musical_ly|Snapchat|; wv\)|\bWebView\b)/i.test(ua);
+  }
+  function googleFail(err) {
+    showMsg("Sign-in didn't complete (" + (err && err.code ? err.code : "error") + "). Please try again.");
+  }
+  function startGoogleRedirect(provider) {
+    try { sessionStorage.setItem(REDIRECT_FLAG, "1"); } catch (e) { /* storage may be unavailable */ }
+    showMsg("Taking you to Google to sign in…");
+    signInWithRedirect(auth, provider).catch((err) => {
+      try { sessionStorage.removeItem(REDIRECT_FLAG); } catch (e) { /* ignore */ }
+      googleFail(err);
     });
+  }
+  function googleSignIn() {
+    el("acctMsg3d").style.display = "none";
+    const provider = new GoogleAuthProvider();
+    if (inAppWebview()) { startGoogleRedirect(provider); return; }
+    const startedAt = Date.now();
+    signInWithPopup(auth, provider).catch((err) => {
+      const code = err && err.code ? err.code : "";
+      /* popup-closed-by-user only falls back when the popup never
+         really opened (error within ~1.5s); a player who had time
+         to see the window and closed it on purpose just gets a
+         message, not a surprise redirect. */
+      const popupNeverOpened = code === "auth/popup-closed-by-user" && (Date.now() - startedAt) < 1500;
+      if (code === "auth/popup-blocked"
+        || code === "auth/operation-not-supported-in-this-environment"
+        || code === "auth/web-storage-unsupported"
+        || code === "auth/cancelled-popup-request"
+        || popupNeverOpened) {
+        startGoogleRedirect(provider);
+        return;
+      }
+      if (code === "auth/popup-closed-by-user") {
+        showMsg("Sign-in window closed before finishing. Tap “Sign in with Google” to try again, or use email below.");
+        return;
+      }
+      googleFail(err);
+    });
+  }
+  el("btnGoogle3d").addEventListener("click", googleSignIn);
+
+  /* Returning from a redirect sign-in: onAuthStateChanged below
+     performs the exact same account load, merge and sync as the
+     popup path; here we only surface errors and clear the flag. */
+  let redirectPending = false;
+  try { redirectPending = sessionStorage.getItem(REDIRECT_FLAG) === "1"; } catch (e) { /* ignore */ }
+  if (redirectPending) showMsg("Completing sign-in…");
+  getRedirectResult(auth).then(() => {
+    try { sessionStorage.removeItem(REDIRECT_FLAG); } catch (e) { /* ignore */ }
+  }).catch((err) => {
+    try { sessionStorage.removeItem(REDIRECT_FLAG); } catch (e) { /* ignore */ }
+    googleFail(err);
   });
 
   /* Email/password sign-in — same auth state flow as Google and
